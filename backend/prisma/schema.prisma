@@ -1,0 +1,157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  patient
+  admin
+  doctor
+}
+
+enum AppointmentStatus {
+  pending
+  confirmed
+  completed
+  cancelled
+}
+
+enum TestStatus {
+  ready
+  processing
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  phone        String?
+  role         Role     @default(patient)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  doctorProfile Doctor?
+  appointments  Appointment[]   @relation("PatientAppointments")
+  records       MedicalRecord[] @relation("PatientRecords")
+  testResults   TestResult[]
+  notifications Notification[]
+  refreshTokens RefreshToken[]
+
+  @@index([role])
+  @@index([phone])
+  @@map("users")
+}
+
+model Doctor {
+  id             String   @id @default(uuid())
+  userId         String   @unique @map("user_id")
+  specialization String
+  cabinet        String
+  bio            String   @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+  records      MedicalRecord[]
+
+  @@index([specialization])
+  @@map("doctors")
+}
+
+model Appointment {
+  id          String            @id @default(uuid())
+  patientId   String            @map("patient_id")
+  doctorId    String            @map("doctor_id")
+  scheduledAt DateTime          @map("scheduled_at")
+  status      AppointmentStatus @default(pending)
+  notes       String            @default("") @db.Text
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  patient User            @relation("PatientAppointments", fields: [patientId], references: [id], onDelete: Restrict)
+  doctor  Doctor          @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  records MedicalRecord[]
+
+  @@index([patientId, scheduledAt])
+  @@index([doctorId, scheduledAt])
+  @@index([status])
+  @@map("appointments")
+}
+
+model MedicalRecord {
+  id             String   @id @default(uuid())
+  patientId      String   @map("patient_id")
+  doctorId       String   @map("doctor_id")
+  appointmentId  String?  @unique @map("appointment_id")
+  diagnosis      String   @db.Text
+  prescription   String   @db.Text
+  recordDate     DateTime @map("record_date")
+  attachmentsUrl String?  @map("attachments_url")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  patient     User          @relation("PatientRecords", fields: [patientId], references: [id], onDelete: Restrict)
+  doctor      Doctor        @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  appointment Appointment?  @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  testResults TestResult[]
+
+  @@index([patientId, recordDate])
+  @@index([doctorId])
+  @@map("medical_records")
+}
+
+model TestResult {
+  id             String     @id @default(uuid())
+  patientId      String     @map("patient_id")
+  recordId       String?    @map("record_id")
+  testName       String     @map("test_name")
+  resultValue    String     @map("result_value")
+  referenceRange String     @map("reference_range")
+  resultDate     DateTime   @map("result_date")
+  status         TestStatus @default(processing)
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  patient User           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  record  MedicalRecord? @relation(fields: [recordId], references: [id], onDelete: SetNull)
+
+  @@index([patientId, resultDate])
+  @@index([recordId])
+  @@index([status])
+  @@map("test_results")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  title     String
+  body      String   @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
